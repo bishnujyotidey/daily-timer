@@ -1,0 +1,46 @@
+name: timer
+on:
+  schedule:
+    # UTC. Starts are often late, so many are offered; the first one stays on and the others wait behind it.
+    - cron: "7-57/10 22-23 * * 0-4"
+    - cron: "7-57/10 0-9 * * 1-5"
+    - cron: "8 3,5,7,9 * * 0"
+    - cron: "10 15 * * 0-5"
+  workflow_dispatch:
+    inputs:
+      test:
+        type: boolean
+        default: false
+concurrency:
+  group: timer
+  cancel-in-progress: false
+permissions:
+  actions: write
+env:
+  TZ: Asia/Kolkata
+  PUSH_URL: ${{ secrets.SOURCE }}
+  GIT_SSH_COMMAND: ssh -i ~/.ssh/k -o IdentitiesOnly=yes
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Get
+        run: |
+          umask 077; mkdir -p ~/.ssh; printf '%s\n' "$KEY" > ~/.ssh/k
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
+          git clone -q --depth 1 "$PUSH_URL" app > /dev/null 2>&1 || { echo "could not get the source"; exit 1; }
+        env:
+          KEY: ${{ secrets.SOURCE_KEY }}
+      - name: Run
+        run: cd app && bash ci.sh > /dev/null 2>&1
+        env:
+          TEST: ${{ inputs.test }}
+          KITE_SIGNIN: ${{ secrets.KITE_SIGNIN }}
+      - name: Save
+        if: always()
+        run: cd app && rm -f kite_signin.json && bash save.sh > /dev/null 2>&1; rm -f ~/.ssh/k
+      - name: Next
+        run: if [ -f app/.goon ]; then gh workflow run timer -R "$GITHUB_REPOSITORY" > /dev/null; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
